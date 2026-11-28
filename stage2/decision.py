@@ -15,11 +15,59 @@ An empty revisions list means no change is needed. complete is true only when yo
 
 
 def extract_json_object(text):
+    """Extract the first top-level JSON object from text.
+
+    Uses brace balancing so nested objects and extra text before
+    or after the object do not cause a false match on the last
+    closing brace. Falls back to a progressive scan if the
+    balanced candidate still fails to parse.
+    """
+    if not isinstance(text, str):
+        raise ValueError("decision text must be a string")
     start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end < start:
+    if start == -1:
         raise ValueError("no JSON object found in reply")
-    return json.loads(text[start:end + 1])
+    depth = 0
+    in_string = False
+    escape = False
+    end = -1
+    for i in range(start, len(text)):
+        ch = text[i]
+        if in_string:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                end = i
+                break
+    if end == -1:
+        raise ValueError("no complete JSON object found in reply")
+    candidate = text[start : end + 1]
+    try:
+        return json.loads(candidate)
+    except json.JSONDecodeError:
+        # Progressive fallback: try successively shorter suffixes
+        # in case of trailing noise inside an otherwise balanced
+        # span (rare, but keeps the unparseable path honest).
+        for j in range(end, start, -1):
+            if text[j] != "}":
+                continue
+            try:
+                return json.loads(text[start : j + 1])
+            except json.JSONDecodeError:
+                continue
+        raise ValueError("no JSON object found in reply")
 
 
 def parse_decision(text):
@@ -33,6 +81,10 @@ def parse_decision(text):
         raise ValueError("decision 'faults' must be a list")
     if not isinstance(decision["revisions"], list):
         raise ValueError("decision 'revisions' must be a list")
+    if not isinstance(decision["complete"], bool):
+        raise ValueError("decision 'complete' must be a boolean")
+    if not isinstance(decision["assessment"], str):
+        raise ValueError("decision 'assessment' must be a string")
     return decision
 
 

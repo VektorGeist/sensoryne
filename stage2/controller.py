@@ -1094,9 +1094,37 @@ def recall_memory(reg, application, limit):
 
 
 def finish_session(ctx):
+    """Declare the work complete and end the session.
+
+    Requires that work has already been submitted. Ends as
+    model_complete only when a work artifact exists; otherwise
+    ends as finished_without_work so the termination label is
+    truthful. Refuses if the session has already ended.
+    """
     h = ctx["history"]
     h.log("tool_call", tool="sensoryne_finish_session", session_id=ctx["session_id"])
-    summary = _end(ctx, "model_complete", ctx.get("assessment"))
-    h.log("tool_result", tool="sensoryne_finish_session", session_id=ctx["session_id"], ended_by="model_complete")
+    if ctx.get("ended_by") is not None:
+        raise ValueError(
+            "session already ended as %s" % (ctx.get("ended_by"),)
+        )
+    if not ctx.get("_work_submitted"):
+        ended_by = "finished_without_work"
+        summary = _end(ctx, ended_by, ctx.get("assessment"))
+        h.log(
+            "tool_result",
+            tool="sensoryne_finish_session",
+            session_id=ctx["session_id"],
+            ended_by=ended_by,
+        )
+        summary["session_id"] = ctx["session_id"]
+        return summary
+    ended_by = "model_complete"
+    summary = _end(ctx, ended_by, ctx.get("assessment"))
+    h.log(
+        "tool_result",
+        tool="sensoryne_finish_session",
+        session_id=ctx["session_id"],
+        ended_by=ended_by,
+    )
     summary["session_id"] = ctx["session_id"]
     return summary
