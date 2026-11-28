@@ -83,10 +83,16 @@ def _file_name_errors(name):
     return None
 
 
+MAX_CODE_FILES = 32
+MAX_CODE_FILE_CHARS = 200_000
+MAX_CODE_TOTAL_CHARS = 800_000
+MAX_CODE_TESTS = 32
+
 def validate(artifact):
     """Structure only: an object with a files list, at least
     one file, every file name a safe relative path, no
-    duplicate file names, every file holding text."""
+    duplicate file names, every file holding text, and
+    within the platform size limits."""
     errors = []
     if not isinstance(artifact, dict) or "files" not in artifact:
         return ["program must be an object with a 'files' list"]
@@ -94,7 +100,13 @@ def validate(artifact):
     if not isinstance(files, list) or not files:
         errors.append("program must contain at least one file")
     else:
+        if len(files) > MAX_CODE_FILES:
+            errors.append(
+                "program may contain at most %d files (got %d)"
+                % (MAX_CODE_FILES, len(files))
+            )
         seen = set()
+        total_chars = 0
         for index, entry in enumerate(files, start=1):
             if not isinstance(entry, dict):
                 errors.append("file %d must be an object" % index)
@@ -110,8 +122,31 @@ def validate(artifact):
                     errors.append("duplicate file name %r" % name)
                 else:
                     seen.add(name)
-            if not isinstance(entry.get("text"), str) or not entry["text"].strip():
+            text = entry.get("text")
+            if not isinstance(text, str) or not text.strip():
                 errors.append("file %r is empty" % (name,))
+            else:
+                n = len(text)
+                total_chars += n
+                if n > MAX_CODE_FILE_CHARS:
+                    errors.append(
+                        "file %r exceeds the per-file size limit (%d characters)"
+                        % (name, MAX_CODE_FILE_CHARS)
+                    )
+        if total_chars > MAX_CODE_TOTAL_CHARS:
+            errors.append(
+                "program exceeds the total size limit (%d characters)"
+                % (MAX_CODE_TOTAL_CHARS,)
+            )
+    tests = artifact.get("tests")
+    if tests is not None:
+        if not isinstance(tests, list):
+            errors.append("tests must be a list when present")
+        elif len(tests) > MAX_CODE_TESTS:
+            errors.append(
+                "program may state at most %d tests (got %d)"
+                % (MAX_CODE_TESTS, len(tests))
+            )
     return errors
 
 
